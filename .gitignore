@@ -4,3 +4,8 @@ pm-linux
 /data/
 node_modules/
 web/dist/
+*.xcodeproj/
+ios/PersonalMemory/Info.plist
+ios/ShareExtension/Info.plist
+ios/PersonalMemory/PersonalMemory.entitlements
+ios/ShareExtension/ShareExtension.entitlements
