@@ -185,6 +185,22 @@ func TestCreateRejectsOversizedUpload(t *testing.T) {
 	}
 }
 
+func TestCreateRejectsMalformedBody(t *testing.T) {
+	e := setup(t, 1<<20)
+
+	notMultipart := httptest.NewRequest(http.MethodPost, "/api/captures", bytes.NewBufferString(`{"text":"x"}`))
+	notMultipart.Header.Set("Content-Type", "application/json")
+	if rec := do(t, e.mux, notMultipart); rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("json body status = %d", rec.Code)
+	}
+
+	broken := httptest.NewRequest(http.MethodPost, "/api/captures", bytes.NewBufferString("--b\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nunterminated"))
+	broken.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+	if rec := do(t, e.mux, broken); rec.Code != http.StatusBadRequest {
+		t.Fatalf("broken multipart status = %d body = %s", rec.Code, rec.Body)
+	}
+}
+
 func TestCreateRejectsBadInput(t *testing.T) {
 	e := setup(t, 1<<20)
 

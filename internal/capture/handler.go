@@ -104,7 +104,7 @@ func (h *Handler) readCapture(reader *multipart.Reader) (NewCapture, error) {
 			return in, nil
 		}
 		if err != nil {
-			return NewCapture{}, err
+			return NewCapture{}, multipartError(err)
 		}
 
 		if part.FileName() != "" {
@@ -154,10 +154,18 @@ func (h *Handler) readCapture(reader *multipart.Reader) (NewCapture, error) {
 	}
 }
 
+func multipartError(err error) error {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) || errors.Is(err, multipart.ErrMessageTooLarge) {
+		return err
+	}
+	return &ValidationError{Message: "invalid multipart body"}
+}
+
 func readField(part *multipart.Part) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(part, MaxTextBytes+1))
 	if err != nil {
-		return "", err
+		return "", multipartError(err)
 	}
 	if len(b) > MaxTextBytes {
 		return "", &ValidationError{Message: fmt.Sprintf("field %q is too long", part.FormName())}
