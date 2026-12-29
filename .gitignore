@@ -9,3 +9,4 @@ ios/PersonalMemory/Info.plist
 ios/ShareExtension/Info.plist
 ios/PersonalMemory/PersonalMemory.entitlements
 ios/ShareExtension/ShareExtension.entitlements
+.env
