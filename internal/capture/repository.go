@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -191,10 +194,13 @@ const (
 
 var headlineOptions = `StartSel="` + SnippetStart + `", StopSel="` + SnippetStop + `", MaxWords=30, MinWords=12, MaxFragments=2, FragmentDelimiter=" … "`
 
+const MinSubstringQueryRunes = 3
+
 const searchQuery = `
 WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query),
 hits AS (
     SELECT c.id AS capture_id,
+           false AS substring_only,
            ts_rank(c.search_vector, q.query) AS rank,
            NULL::text AS file_name,
            ts_headline('english', left(coalesce(c.text_content, '') || ' ' || coalesce(c.url, ''), 300000), q.query, $3) AS snippet
@@ -202,6 +208,7 @@ hits AS (
     WHERE c.search_vector @@ q.query
   UNION ALL
     SELECT f.capture_id,
+           false,
            ts_rank(e.search_vector, q.query),
            f.file_name,
            ts_headline('english', left(e.content, 300000), q.query, $3)
@@ -209,25 +216,52 @@ hits AS (
     JOIN capture_files f ON f.blob_sha256 = e.blob_sha256
     CROSS JOIN q
     WHERE e.status = 'succeeded' AND e.search_vector @@ q.query
+  UNION ALL
+    SELECT c.id,
+           true,
+           0,
+           NULL,
+           substr(d.doc, greatest(strpos(lower(d.doc), lower($5::text)) - 80, 1), 200 + length($5::text))
+    FROM captures c
+    CROSS JOIN LATERAL (SELECT coalesce(c.text_content, '') || ' ' || coalesce(c.url, '') AS doc) d
+    WHERE $6::boolean AND (c.text_content ILIKE $4::text OR c.url ILIKE $4::text)
+  UNION ALL
+    SELECT f.capture_id,
+           true,
+           0,
+           f.file_name,
+           substr(e.content, greatest(strpos(lower(e.content), lower($5::text)) - 80, 1), 200 + length($5::text))
+    FROM file_extractions e
+    JOIN capture_files f ON f.blob_sha256 = e.blob_sha256
+    WHERE $6::boolean AND e.status = 'succeeded' AND e.content ILIKE $4::text
 ),
 best AS (
-    SELECT DISTINCT ON (capture_id) capture_id, rank, file_name, snippet
+    SELECT DISTINCT ON (capture_id) capture_id, substring_only, rank, file_name, snippet
     FROM hits
-    ORDER BY capture_id, rank DESC
+    ORDER BY capture_id, substring_only, rank DESC
 )
-SELECT capture_id, rank, file_name, snippet
+SELECT capture_id, substring_only, rank, file_name, snippet
 FROM best
-ORDER BY rank DESC, capture_id DESC
+ORDER BY substring_only, rank DESC, capture_id DESC
 LIMIT $2`
 
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 func (r *Repository) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
-	rows, err := r.pool.Query(ctx, searchQuery, query, limit, headlineOptions)
+	pattern := "%" + likeEscaper.Replace(query) + "%"
+	substring := utf8.RuneCountInString(query) >= MinSubstringQueryRunes
+
+	rows, err := r.pool.Query(ctx, searchQuery, query, limit, headlineOptions, pattern, query, substring)
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)
 	}
 	hits, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SearchHit, error) {
 		var h SearchHit
-		err := row.Scan(&h.Capture.ID, &h.Rank, &h.MatchedFile, &h.Snippet)
+		var substringOnly bool
+		err := row.Scan(&h.Capture.ID, &substringOnly, &h.Rank, &h.MatchedFile, &h.Snippet)
+		if substringOnly {
+			h.Snippet = markSubstring(strings.TrimSpace(h.Snippet), query)
+		}
 		return h, err
 	})
 	if err != nil {
@@ -261,4 +295,14 @@ func (r *Repository) Search(ctx context.Context, query string, limit int) ([]Sea
 		hits[i].Capture = byID[hits[i].Capture.ID]
 	}
 	return hits, nil
+}
+
+func markSubstring(snippet, query string) string {
+	re, err := regexp.Compile("(?i)" + regexp.QuoteMeta(query))
+	if err != nil {
+		return snippet
+	}
+	return re.ReplaceAllStringFunc(snippet, func(m string) string {
+		return SnippetStart + m + SnippetStop
+	})
 }

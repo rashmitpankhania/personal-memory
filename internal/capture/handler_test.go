@@ -344,6 +344,33 @@ func TestSearchFindsTextInsideExtractedFiles(t *testing.T) {
 		t.Fatalf("coupons hits %+v", hits)
 	}
 
+	hits = search("save").Items
+	if len(hits) != 1 || hits[0].Capture.ID != coupon.ID || *hits[0].MatchedFile != "coupon.txt" {
+		t.Fatalf("substring in file hits %+v", hits)
+	}
+	if !strings.Contains(hits[0].Snippet, capture.SnippetStart+"SAVE"+capture.SnippetStop+"20") {
+		t.Fatalf("substring snippet = %q", hits[0].Snippet)
+	}
+
+	hits = search("ecommended").Items
+	if len(hits) != 1 || hits[0].Capture.ID != note.ID || hits[0].MatchedFile != nil {
+		t.Fatalf("substring in text hits %+v", hits)
+	}
+
+	hits = search("ABC12").Items
+	if len(hits) != 1 || hits[0].Capture.ID != ticket.ID {
+		t.Fatalf("partial code hits %+v", hits)
+	}
+
+	hits = search("cred").Items
+	if len(hits) != 1 || hits[0].Capture.ID != coupon.ID || hits[0].MatchedFile == nil || *hits[0].MatchedFile != "coupon.txt" {
+		t.Fatalf("whole word in the file should win over substring in the URL: %+v", hits)
+	}
+
+	if hits := search("100%").Items; len(hits) != 0 {
+		t.Fatalf("LIKE wildcard was not escaped: %+v", hits)
+	}
+
 	if hits := search("nothing-matches-this").Items; len(hits) != 0 {
 		t.Fatalf("unexpected hits %+v", hits)
 	}
