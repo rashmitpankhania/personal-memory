@@ -2,6 +2,7 @@ package extraction
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -27,7 +28,7 @@ const (
 type Extractor struct {
 	Name    string
 	Version int
-	extract func(r io.ReaderAt, size int64) (string, error)
+	extract func(ctx context.Context, r io.ReaderAt, size int64) (string, error)
 }
 
 type Result struct {
@@ -41,26 +42,50 @@ var (
 	ooxmlTextExtractor = Extractor{Name: "ooxml_text", Version: 1, extract: extractOOXML}
 )
 
-func ForMediaType(mediaType string) (Extractor, bool) {
-	switch mediaType {
-	case "text/plain":
-		return plainTextExtractor, true
-	case "application/pdf":
-		return pdfTextExtractor, true
-	case mediaDOCX, mediaXLSX, mediaPPTX:
-		return ooxmlTextExtractor, true
-	}
-	return Extractor{}, false
+var ocrMediaTypes = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
+
+type Registry struct {
+	byMediaType map[string]Extractor
 }
 
-func (e Extractor) Extract(r io.ReaderAt, size int64) (res Result, err error) {
+func NewRegistry(ocr *OCR) *Registry {
+	r := &Registry{byMediaType: map[string]Extractor{
+		"text/plain":      plainTextExtractor,
+		"application/pdf": pdfTextExtractor,
+		mediaDOCX:         ooxmlTextExtractor,
+		mediaXLSX:         ooxmlTextExtractor,
+		mediaPPTX:         ooxmlTextExtractor,
+	}}
+	if ocr != nil {
+		for _, t := range ocrMediaTypes {
+			r.byMediaType[t] = ocr.Extractor()
+		}
+	}
+	return r
+}
+
+func (r *Registry) For(mediaType string) (Extractor, bool) {
+	ex, ok := r.byMediaType[mediaType]
+	return ex, ok
+}
+
+func (r *Registry) mediaTypes() (types, names []string, versions []int32) {
+	for t, ex := range r.byMediaType {
+		types = append(types, t)
+		names = append(names, ex.Name)
+		versions = append(versions, int32(ex.Version))
+	}
+	return types, names, versions
+}
+
+func (e Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64) (res Result, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			err = fmt.Errorf("%s panicked: %v", e.Name, v)
 		}
 	}()
 
-	text, err := e.extract(r, size)
+	text, err := e.extract(ctx, r, size)
 	if err != nil {
 		return Result{}, err
 	}
@@ -81,12 +106,12 @@ func clean(s string) Result {
 	return Result{Content: s[:cut], Truncated: true}
 }
 
-func extractPlainText(r io.ReaderAt, size int64) (string, error) {
+func extractPlainText(_ context.Context, r io.ReaderAt, size int64) (string, error) {
 	b, err := io.ReadAll(io.LimitReader(io.NewSectionReader(r, 0, size), MaxContentBytes+1))
 	return string(b), err
 }
 
-func extractPDF(r io.ReaderAt, size int64) (string, error) {
+func extractPDF(_ context.Context, r io.ReaderAt, size int64) (string, error) {
 	doc, err := pdf.NewReader(r, size)
 	if err != nil {
 		return "", fmt.Errorf("open pdf: %w", err)
@@ -99,7 +124,7 @@ func extractPDF(r io.ReaderAt, size int64) (string, error) {
 	return string(b), err
 }
 
-func extractOOXML(r io.ReaderAt, size int64) (string, error) {
+func extractOOXML(_ context.Context, r io.ReaderAt, size int64) (string, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return "", fmt.Errorf("open office file: %w", err)

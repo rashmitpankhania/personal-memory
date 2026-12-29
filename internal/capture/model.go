@@ -42,6 +42,7 @@ type File struct {
 	MediaType        string    `json:"media_type"`
 	SizeBytes        int64     `json:"size_bytes"`
 	ExtractionStatus string    `json:"extraction_status"`
+	Extractor        *string   `json:"extractor"`
 }
 
 type SearchHit struct {

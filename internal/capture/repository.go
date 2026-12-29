@@ -135,11 +135,11 @@ func (r *Repository) getOne(ctx context.Context, query string, arg any) (Capture
 }
 
 const fileQuery = `SELECT f.id, f.capture_id, f.position, f.blob_sha256, f.file_name, f.media_type, b.size_bytes,
-		coalesce(x.status, 'pending')
+		coalesce(x.status, 'pending'), x.extractor
 	FROM capture_files f
 	JOIN blobs b ON b.sha256 = f.blob_sha256
 	LEFT JOIN LATERAL (
-		SELECT e.status FROM file_extractions e
+		SELECT e.status, e.extractor FROM file_extractions e
 		WHERE e.blob_sha256 = f.blob_sha256
 		ORDER BY e.created_at DESC
 		LIMIT 1
@@ -183,7 +183,7 @@ func scanCapture(row pgx.CollectableRow) (Capture, error) {
 
 func scanFile(row pgx.CollectableRow) (File, error) {
 	var f File
-	err := row.Scan(&f.ID, &f.CaptureID, &f.Position, &f.SHA256, &f.FileName, &f.MediaType, &f.SizeBytes, &f.ExtractionStatus)
+	err := row.Scan(&f.ID, &f.CaptureID, &f.Position, &f.SHA256, &f.FileName, &f.MediaType, &f.SizeBytes, &f.ExtractionStatus, &f.Extractor)
 	return f, err
 }
 

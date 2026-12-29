@@ -14,15 +14,17 @@ const batchSize = 10
 
 type Worker struct {
 	repo     *Repository
+	registry *Registry
 	blobs    *blob.Store
 	logger   *slog.Logger
 	wake     chan struct{}
 	interval time.Duration
 }
 
-func NewWorker(repo *Repository, blobs *blob.Store, logger *slog.Logger) *Worker {
+func NewWorker(repo *Repository, registry *Registry, blobs *blob.Store, logger *slog.Logger) *Worker {
 	return &Worker{
 		repo:     repo,
+		registry: registry,
 		blobs:    blobs,
 		logger:   logger,
 		wake:     make(chan struct{}, 1),
@@ -58,7 +60,7 @@ func (w *Worker) Run(ctx context.Context) {
 func (w *Worker) RunOnce(ctx context.Context) (int, error) {
 	done := 0
 	for {
-		jobs, err := w.repo.Pending(ctx, batchSize)
+		jobs, err := w.repo.Pending(ctx, w.registry, batchSize)
 		if err != nil {
 			return done, err
 		}
@@ -78,9 +80,9 @@ func (w *Worker) RunOnce(ctx context.Context) (int, error) {
 }
 
 func (w *Worker) process(ctx context.Context, job Job) error {
-	ex, ok := ForMediaType(job.MediaType)
+	ex, ok := w.registry.For(job.MediaType)
 	if !ok {
-		return w.repo.Save(ctx, Record{SHA256: job.SHA256, Extractor: "none", Version: 1, Status: StatusUnsupported})
+		return w.repo.Save(ctx, Record{SHA256: job.SHA256, Extractor: noExtractor, Version: noExtractorVersion, Status: StatusUnsupported})
 	}
 
 	rec := Record{SHA256: job.SHA256, Extractor: ex.Name, Version: ex.Version}
@@ -102,7 +104,10 @@ func (w *Worker) process(ctx context.Context, job Job) error {
 	}
 
 	start := time.Now()
-	res, err := ex.Extract(f, info.Size())
+	res, err := ex.Extract(ctx, f, info.Size())
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
 	if err != nil {
 		rec.Status = StatusFailed
 		rec.Error = ptr(err.Error())

@@ -14,17 +14,21 @@ type Config struct {
 	APIToken       string
 	MaxUploadBytes int64
 	WebDir         string
+	TesseractPath  string
+	OCRLanguages   string
 }
 
 const minTokenLength = 32
 
 func Load() (Config, error) {
 	cfg := Config{
-		HTTPAddr:    getenv("PM_HTTP_ADDR", "127.0.0.1:8080"),
-		DatabaseURL: getenv("PM_DATABASE_URL", "postgres://memory:memory@localhost:5433/memory?sslmode=disable"),
-		StorageDir:  getenv("PM_STORAGE_DIR", "./data"),
-		APIToken:    os.Getenv("PM_API_TOKEN"),
-		WebDir:      os.Getenv("PM_WEB_DIR"),
+		HTTPAddr:      getenv("PM_HTTP_ADDR", "127.0.0.1:8080"),
+		DatabaseURL:   getenv("PM_DATABASE_URL", "postgres://memory:memory@localhost:5433/memory?sslmode=disable"),
+		StorageDir:    getenv("PM_STORAGE_DIR", "./data"),
+		APIToken:      os.Getenv("PM_API_TOKEN"),
+		WebDir:        os.Getenv("PM_WEB_DIR"),
+		TesseractPath: getenv("PM_TESSERACT_PATH", "tesseract"),
+		OCRLanguages:  getenv("PM_OCR_LANGS", "eng"),
 	}
 
 	maxMB, err := strconv.ParseInt(getenv("PM_MAX_UPLOAD_MB", "200"), 10, 64)

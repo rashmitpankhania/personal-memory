@@ -55,7 +55,14 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	worker := extraction.NewWorker(extraction.NewRepository(pool), blobs, logger)
+	ocr, err := extraction.NewOCR(ctx, cfg.TesseractPath, cfg.OCRLanguages)
+	if err != nil {
+		logger.Info("OCR disabled", "reason", err.Error())
+	} else {
+		logger.Info("OCR enabled", "tesseract", ocr.Version, "languages", cfg.OCRLanguages)
+	}
+
+	worker := extraction.NewWorker(extraction.NewRepository(pool), extraction.NewRegistry(ocr), blobs, logger)
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)

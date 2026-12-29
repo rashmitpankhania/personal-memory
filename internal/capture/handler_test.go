@@ -27,6 +27,7 @@ var pngBytes = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x
 
 type env struct {
 	mux    *http.ServeMux
+	blobs  *blob.Store
 	pool   *pgxpool.Pool
 	worker *extraction.Worker
 }
@@ -54,11 +55,11 @@ func setup(t *testing.T, maxUploadBytes int64) env {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	worker := extraction.NewWorker(extraction.NewRepository(pool), blobs, logger)
+	worker := extraction.NewWorker(extraction.NewRepository(pool), extraction.NewRegistry(nil), blobs, logger)
 	svc := capture.NewService(capture.NewRepository(pool), blobs, maxUploadBytes, nil)
 	mux := http.NewServeMux()
 	capture.NewHandler(svc, blobs, logger, maxUploadBytes).Register(mux)
-	return env{mux: mux, pool: pool, worker: worker}
+	return env{mux: mux, blobs: blobs, pool: pool, worker: worker}
 }
 
 type filePart struct {
@@ -377,5 +378,57 @@ func TestSearchFindsTextInsideExtractedFiles(t *testing.T) {
 
 	if rec := do(t, e.mux, httptest.NewRequest(http.MethodGet, "/api/search?q=+", nil)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty query status = %d", rec.Code)
+	}
+}
+
+func TestOCRProcessesImagesSavedBeforeOCRWasEnabled(t *testing.T) {
+	path := os.Getenv("PM_TESSERACT_PATH")
+	if path == "" {
+		path = "tesseract"
+	}
+	ocr, err := extraction.NewOCR(context.Background(), path, "eng")
+	if err != nil {
+		t.Skipf("tesseract not available: %v", err)
+	}
+
+	e := setup(t, 1<<20)
+	ctx := context.Background()
+
+	rec := do(t, e.mux, multipartRequest(t, nil, []filePart{{"screenshot.png", testutil.TextImage("Zomato offer code FEAST75")}}, ""))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body)
+	}
+	shot := decode[capture.Capture](t, rec)
+
+	if n, err := e.worker.RunOnce(ctx); err != nil || n != 1 {
+		t.Fatalf("without OCR: processed %d, err %v", n, err)
+	}
+
+	get := func() capture.File {
+		return decode[capture.Capture](t, do(t, e.mux, httptest.NewRequest(http.MethodGet, "/api/captures/"+shot.ID.String(), nil))).Files[0]
+	}
+	if f := get(); f.ExtractionStatus != "unsupported" {
+		t.Fatalf("status without OCR = %q", f.ExtractionStatus)
+	}
+
+	withOCR := extraction.NewWorker(extraction.NewRepository(e.pool), extraction.NewRegistry(ocr), e.blobs, slog.New(slog.DiscardHandler))
+	if n, err := withOCR.RunOnce(ctx); err != nil || n != 1 {
+		t.Fatalf("with OCR: processed %d, err %v", n, err)
+	}
+	if n, _ := withOCR.RunOnce(ctx); n != 0 {
+		t.Fatalf("second OCR round processed %d, want 0", n)
+	}
+
+	f := get()
+	if f.ExtractionStatus != "succeeded" || f.Extractor == nil || *f.Extractor != "tesseract_ocr" {
+		t.Fatalf("file after OCR = %+v", f)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/search?q=FEAST75", nil)
+	hits := decode[struct {
+		Items []capture.SearchHit `json:"items"`
+	}](t, do(t, e.mux, req)).Items
+	if len(hits) != 1 || hits[0].Capture.ID != shot.ID || *hits[0].MatchedFile != "screenshot.png" {
+		t.Fatalf("hits %+v", hits)
 	}
 }

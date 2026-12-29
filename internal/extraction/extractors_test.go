@@ -3,6 +3,7 @@ package extraction
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -28,11 +29,11 @@ func officeFile(t *testing.T, parts map[string]string) []byte {
 
 func extract(t *testing.T, mediaType string, data []byte) Result {
 	t.Helper()
-	ex, ok := ForMediaType(mediaType)
+	ex, ok := NewRegistry(nil).For(mediaType)
 	if !ok {
 		t.Fatalf("no extractor for %s", mediaType)
 	}
-	res, err := ex.Extract(bytes.NewReader(data), int64(len(data)))
+	res, err := ex.Extract(context.Background(), bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatalf("extract: %v", err)
 	}
@@ -54,9 +55,9 @@ func TestPDF(t *testing.T) {
 }
 
 func TestBrokenPDFFails(t *testing.T) {
-	ex, _ := ForMediaType("application/pdf")
+	ex, _ := NewRegistry(nil).For("application/pdf")
 	data := []byte("%PDF-1.4\nnot really a pdf")
-	if _, err := ex.Extract(bytes.NewReader(data), int64(len(data))); err == nil {
+	if _, err := ex.Extract(context.Background(), bytes.NewReader(data), int64(len(data))); err == nil {
 		t.Fatal("want error")
 	}
 }
@@ -91,8 +92,8 @@ func TestPPTXSlidesInOrder(t *testing.T) {
 }
 
 func TestUnsupportedMediaType(t *testing.T) {
-	if _, ok := ForMediaType("image/png"); ok {
-		t.Fatal("images need OCR, which does not exist yet")
+	if _, ok := NewRegistry(nil).For("image/png"); ok {
+		t.Fatal("images need OCR, which is off in this registry")
 	}
 }
 

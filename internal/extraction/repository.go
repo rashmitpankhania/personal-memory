@@ -18,6 +18,11 @@ const (
 	StatusUnsupported Status = "unsupported"
 )
 
+const (
+	noExtractor        = "none"
+	noExtractorVersion = 1
+)
+
 type Job struct {
 	SHA256    string
 	MediaType string
@@ -41,13 +46,23 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-func (r *Repository) Pending(ctx context.Context, limit int) ([]Job, error) {
+func (r *Repository) Pending(ctx context.Context, registry *Registry, limit int) ([]Job, error) {
+	types, names, versions := registry.mediaTypes()
 	rows, err := r.pool.Query(ctx,
-		`SELECT DISTINCT ON (f.blob_sha256) f.blob_sha256, f.media_type
+		`WITH current_extractor (media_type, extractor, version) AS (
+		     SELECT * FROM unnest($2::text[], $3::text[], $4::int[])
+		 )
+		 SELECT DISTINCT ON (f.blob_sha256) f.blob_sha256, f.media_type
 		 FROM capture_files f
-		 WHERE NOT EXISTS (SELECT 1 FROM file_extractions e WHERE e.blob_sha256 = f.blob_sha256)
+		 LEFT JOIN current_extractor ce ON ce.media_type = f.media_type
+		 WHERE NOT EXISTS (
+		     SELECT 1 FROM file_extractions e
+		     WHERE e.blob_sha256 = f.blob_sha256
+		       AND e.extractor = coalesce(ce.extractor, $5)
+		       AND e.extractor_version = coalesce(ce.version, $6)
+		 )
 		 ORDER BY f.blob_sha256
-		 LIMIT $1`, limit)
+		 LIMIT $1`, limit, types, names, versions, noExtractor, noExtractorVersion)
 	if err != nil {
 		return nil, fmt.Errorf("query pending extractions: %w", err)
 	}
