@@ -1,0 +1,115 @@
+# Personal Memory
+
+A personal "external memory". Milestone 1 is the capture pipeline:
+
+```
+iPhone Share Sheet -> Share Extension -> Go API -> PostgreSQL + file store -> React web app
+```
+
+Every capture keeps the original text, URL and files exactly as received. Files are stored once per unique content (SHA-256), but every capture that referenced them is kept.
+
+## Layout
+
+```
+cmd/api/                 entry point: config, wiring, HTTP server, graceful shutdown
+internal/config/         environment variables
+internal/database/       pgx pool and embedded SQL migrations (golang-migrate)
+internal/blob/           content-addressed file store on the local filesystem
+internal/capture/        capture domain: model, validation, Postgres repository, HTTP handlers
+internal/httpx/          JSON helpers and middleware (auth, request log, panic recovery)
+web/                     React + TypeScript (Vite) web app
+ios/                     iOS host app + Share Extension (XcodeGen project spec)
+docs/DECISIONS.md        why things are built this way, alternatives, known gaps
+```
+
+## Run locally (Windows PowerShell)
+
+Requirements: Go 1.27+, Docker, Node 22+.
+
+```powershell
+docker compose up -d
+
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:PM_API_TOKEN = ([BitConverter]::ToString($bytes) -replace '-', '')
+$env:PM_API_TOKEN
+
+go run ./cmd/api
+```
+
+In a second terminal:
+
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 and paste the token.
+
+### Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PM_API_TOKEN` | required, 32+ chars | Bearer token for every `/api/*` request |
+| `PM_HTTP_ADDR` | `127.0.0.1:8080` | Listen address. Use `0.0.0.0:8080` so a phone on the same network can connect |
+| `PM_DATABASE_URL` | `postgres://memory:memory@localhost:5433/memory?sslmode=disable` | PostgreSQL connection |
+| `PM_STORAGE_DIR` | `./data` | Where original files are stored |
+| `PM_MAX_UPLOAD_MB` | `200` | Maximum request and file size |
+
+Migrations run automatically when the API starts.
+
+## API
+
+All `/api/*` routes need `Authorization: Bearer <PM_API_TOKEN>`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Liveness and database check, no auth |
+| `POST /api/captures` | Create a capture (`multipart/form-data`) |
+| `GET /api/captures?limit=50&before=<id>` | Newest first, keyset pagination |
+| `GET /api/captures/{id}` | One capture |
+| `GET /api/files/{id}/content` | Original file bytes |
+
+`POST /api/captures` fields, all optional, but at least one of `text`, `url`, `file` is required:
+
+| Field | Notes |
+|---|---|
+| `text` | Any UTF-8 text, up to 1 MiB, stored exactly as sent |
+| `url` | Absolute `http` or `https` URL |
+| `file` | Repeat for several files, up to 20. JPEG, PNG, GIF, WebP, HEIC/HEIF, PDF, plain text, DOCX/XLSX/PPTX |
+| `source` | `ios_share`, `web` or `api` (default) |
+| `captured_at` | RFC 3339 time the user shared it on the device. Defaults to the time the server received it |
+
+Send an `Idempotency-Key` header to make retries safe: the same key returns the first capture with `200` instead of creating a new one (`201`).
+
+```powershell
+curl.exe -H "Authorization: Bearer $env:PM_API_TOKEN" -H "Idempotency-Key: demo-1" `
+  -F "text=CRED code SAVE20" -F "file=@receipt.pdf" http://127.0.0.1:8080/api/captures
+```
+
+## Tests
+
+Unit tests run anywhere. The capture tests need a real PostgreSQL database and skip without one.
+
+```powershell
+docker compose exec postgres createdb -U memory memory_test
+$env:PM_TEST_DATABASE_URL = "postgres://memory:memory@localhost:5433/memory_test?sslmode=disable"
+go test ./...
+
+cd web
+npm run build
+```
+
+## iOS app and Share Extension
+
+Needs a Mac with Xcode. The Xcode project is generated from `ios/project.yml`.
+
+1. `brew install xcodegen`
+2. In `ios/project.yml`, change `com.example.personalmemory` to a bundle ID prefix you own (keep `SHARED_KEYCHAIN_GROUP` matching it).
+3. `cd ios && DEVELOPMENT_TEAM=<your 10-character team ID> xcodegen generate && open PersonalMemory.xcodeproj`. Without a team ID, signing fails and the shared Keychain does not work.
+4. Run the `PersonalMemory` scheme on your iPhone.
+5. In the app, enter the server URL (for example `http://192.168.1.10:8080`) and the API token, then tap **Save** and **Test connection**.
+6. In any app, tap Share and choose **Save to Memory**.
+
+The phone must reach the API. On a home network, start the API with `PM_HTTP_ADDR=0.0.0.0:8080` and allow port 8080 in the firewall. Outside the local network, put the API behind HTTPS (for example Tailscale) before you use it.
