@@ -1,3 +1,6 @@
 *.exe
 pm-linux
 .idea/
+/data/
+node_modules/
+web/dist/
