@@ -83,6 +83,8 @@ docker compose --profile app up -d --build
 
 Open http://localhost:8080. Plain `docker compose up -d` still starts only PostgreSQL, for local development with `go run`.
 
+- The build needs BuildKit (`docker buildx`), which Docker Desktop includes.
+- Behind a network proxy that inspects TLS, the build fails with `x509: certificate signed by unknown authority`. Export the proxy's root certificate to a PEM file and pass it as the `extra_ca` build secret, for example with an override file that adds `build: { secrets: [extra_ca] }` to `api` and `secrets: { extra_ca: { file: ./proxy-ca.pem } }`.
 - Original files live in the Docker volume `personal-memory_api-data`, mounted at `/data`.
 - The container restarts by itself (`restart: unless-stopped`).
 - Logs: `docker compose logs -f api`.

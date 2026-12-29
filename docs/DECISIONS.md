@@ -273,7 +273,9 @@ alpine:3.20         -> runtime: binary + web files + tesseract, runs as a non-ro
 ```
 
 - The API service in `docker-compose.yml` is in the `app` profile. `docker compose up -d` still starts only PostgreSQL for development; `--profile app` starts everything.
-- Only the runtime stage was verified at first, because Docker Hub was blocked. The Go and Node build stages are standard but not yet built. Build it once on the home laptop.
+- The full build works and gives a 119 MB image. The running server uses it through Compose.
+- Behind a TLS-inspecting network proxy, `go mod download` and `npm ci` fail inside the build with `x509: certificate signed by unknown authority`. The Dockerfile accepts an optional BuildKit secret, `extra_ca`, holding the proxy's root certificate. Go gets it appended to the system bundle and npm gets it through `NODE_EXTRA_CA_CERTS`, only during the build. It is never copied into the final image. On a normal network nothing needs to be passed.
+- `RUN --mount=type=secret` needs BuildKit (buildx). Docker Desktop includes it. A Windows Docker CLI without the buildx plugin cannot run it; the Docker CLI inside WSL can.
 - A lesson from verification: files copied into a volume with `docker cp` belong to root, so the app user could not write there. Fix: `chown -R app:app /data` once.
 
 ### D29. OCR tests run inside the Linux image
