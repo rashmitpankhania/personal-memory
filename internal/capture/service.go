@@ -26,14 +26,18 @@ const (
 )
 
 type Service struct {
-	repo         *Repository
-	blobs        *blob.Store
-	maxFileBytes int64
-	now          func() time.Time
+	repo          *Repository
+	blobs         *blob.Store
+	maxFileBytes  int64
+	now           func() time.Time
+	onFilesStored func()
 }
 
-func NewService(repo *Repository, blobs *blob.Store, maxFileBytes int64) *Service {
-	return &Service{repo: repo, blobs: blobs, maxFileBytes: maxFileBytes, now: time.Now}
+func NewService(repo *Repository, blobs *blob.Store, maxFileBytes int64, onFilesStored func()) *Service {
+	if onFilesStored == nil {
+		onFilesStored = func() {}
+	}
+	return &Service{repo: repo, blobs: blobs, maxFileBytes: maxFileBytes, now: time.Now, onFilesStored: onFilesStored}
 }
 
 type StagedFile struct {
@@ -110,17 +114,35 @@ func (s *Service) Create(ctx context.Context, in NewCapture) (Capture, bool, err
 			return Capture{}, false, fmt.Errorf("generate file id: %w", err)
 		}
 		c.Files = append(c.Files, File{
-			ID:        fileID,
-			CaptureID: c.ID,
-			Position:  i,
-			SHA256:    f.SHA256,
-			FileName:  f.FileName,
-			MediaType: f.MediaType,
-			SizeBytes: f.SizeBytes,
+			ID:               fileID,
+			CaptureID:        c.ID,
+			Position:         i,
+			SHA256:           f.SHA256,
+			FileName:         f.FileName,
+			MediaType:        f.MediaType,
+			SizeBytes:        f.SizeBytes,
+			ExtractionStatus: "pending",
 		})
 	}
 
-	return s.repo.Create(ctx, c, nonEmpty(in.IdempotencyKey))
+	saved, created, err := s.repo.Create(ctx, c, nonEmpty(in.IdempotencyKey))
+	if err == nil && created && len(saved.Files) > 0 {
+		s.onFilesStored()
+	}
+	return saved, created, err
+}
+
+const MaxSearchQueryBytes = 500
+
+func (s *Service) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, &ValidationError{Message: "q is required"}
+	}
+	if len(query) > MaxSearchQueryBytes {
+		return nil, &ValidationError{Message: "q is too long"}
+	}
+	return s.repo.Search(ctx, query, limit)
 }
 
 func (s *Service) FindByIdempotencyKey(ctx context.Context, key string) (Capture, error) {

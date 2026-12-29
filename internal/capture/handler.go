@@ -38,6 +38,25 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/captures", h.list)
 	mux.HandleFunc("GET /api/captures/{id}", h.get)
 	mux.HandleFunc("GET /api/files/{id}/content", h.fileContent)
+	mux.HandleFunc("GET /api/search", h.search)
+}
+
+type searchResponse struct {
+	Items []SearchHit `json:"items"`
+}
+
+func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
+	hits, err := h.svc.Search(r.Context(), r.URL.Query().Get("q"), defaultListLimit)
+	var validation *ValidationError
+	if errors.As(err, &validation) {
+		httpx.WriteError(w, http.StatusBadRequest, validation.Message)
+		return
+	}
+	if err != nil {
+		h.internalError(w, "search", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, searchResponse{Items: hits})
 }
 
 type listResponse struct {

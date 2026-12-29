@@ -17,6 +17,7 @@ import (
 	"personal-memory/internal/capture"
 	"personal-memory/internal/config"
 	"personal-memory/internal/database"
+	"personal-memory/internal/extraction"
 	"personal-memory/internal/httpx"
 )
 
@@ -54,7 +55,18 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	svc := capture.NewService(capture.NewRepository(pool), blobs, cfg.MaxUploadBytes)
+	worker := extraction.NewWorker(extraction.NewRepository(pool), blobs, logger)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Run(ctx)
+	}()
+	defer func() {
+		stop()
+		<-workerDone
+	}()
+
+	svc := capture.NewService(capture.NewRepository(pool), blobs, cfg.MaxUploadBytes, worker.Notify)
 
 	api := http.NewServeMux()
 	capture.NewHandler(svc, blobs, logger, cfg.MaxUploadBytes).Register(api)

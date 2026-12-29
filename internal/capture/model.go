@@ -34,13 +34,21 @@ type Capture struct {
 }
 
 type File struct {
-	ID        uuid.UUID `json:"id"`
-	CaptureID uuid.UUID `json:"-"`
-	Position  int       `json:"position"`
-	SHA256    string    `json:"sha256"`
-	FileName  string    `json:"file_name"`
-	MediaType string    `json:"media_type"`
-	SizeBytes int64     `json:"size_bytes"`
+	ID               uuid.UUID `json:"id"`
+	CaptureID        uuid.UUID `json:"-"`
+	Position         int       `json:"position"`
+	SHA256           string    `json:"sha256"`
+	FileName         string    `json:"file_name"`
+	MediaType        string    `json:"media_type"`
+	SizeBytes        int64     `json:"size_bytes"`
+	ExtractionStatus string    `json:"extraction_status"`
+}
+
+type SearchHit struct {
+	Capture     Capture `json:"capture"`
+	Rank        float32 `json:"rank"`
+	MatchedFile *string `json:"matched_file"`
+	Snippet     string  `json:"snippet"`
 }
 
 var (

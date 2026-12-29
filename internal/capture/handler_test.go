@@ -9,7 +9,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,13 +19,16 @@ import (
 	"personal-memory/internal/blob"
 	"personal-memory/internal/capture"
 	"personal-memory/internal/database"
+	"personal-memory/internal/extraction"
+	"personal-memory/internal/testutil"
 )
 
 var pngBytes = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
 
 type env struct {
-	mux  *http.ServeMux
-	pool *pgxpool.Pool
+	mux    *http.ServeMux
+	pool   *pgxpool.Pool
+	worker *extraction.Worker
 }
 
 func setup(t *testing.T, maxUploadBytes int64) env {
@@ -40,7 +45,7 @@ func setup(t *testing.T, maxUploadBytes int64) env {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(context.Background(), `TRUNCATE capture_files, captures, blobs`); err != nil {
+	if _, err := pool.Exec(context.Background(), `TRUNCATE file_extractions, capture_files, captures, blobs`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -48,10 +53,12 @@ func setup(t *testing.T, maxUploadBytes int64) env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := capture.NewService(capture.NewRepository(pool), blobs, maxUploadBytes)
+	logger := slog.New(slog.DiscardHandler)
+	worker := extraction.NewWorker(extraction.NewRepository(pool), blobs, logger)
+	svc := capture.NewService(capture.NewRepository(pool), blobs, maxUploadBytes, nil)
 	mux := http.NewServeMux()
-	capture.NewHandler(svc, blobs, slog.New(slog.DiscardHandler), maxUploadBytes).Register(mux)
-	return env{mux: mux, pool: pool}
+	capture.NewHandler(svc, blobs, logger, maxUploadBytes).Register(mux)
+	return env{mux: mux, pool: pool, worker: worker}
 }
 
 type filePart struct {
@@ -258,5 +265,90 @@ func TestListPaginatesNewestFirst(t *testing.T) {
 	second := decode[page](t, do(t, e.mux, httptest.NewRequest(http.MethodGet, "/api/captures?limit=2&before="+*first.NextBefore, nil)))
 	if len(second.Items) != 1 || *second.Items[0].Text != "one" || second.NextBefore != nil {
 		t.Fatalf("second page %+v", second)
+	}
+}
+
+func TestSearchFindsTextInsideExtractedFiles(t *testing.T) {
+	e := setup(t, 1<<20)
+	ctx := context.Background()
+
+	create := func(fields map[string]string, files []filePart) capture.Capture {
+		t.Helper()
+		rec := do(t, e.mux, multipartRequest(t, fields, files, ""))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d body = %s", rec.Code, rec.Body)
+		}
+		return decode[capture.Capture](t, rec)
+	}
+
+	note := create(map[string]string{"text": "Rahul recommended the biryani at Paradise"}, nil)
+	ticket := create(nil, []filePart{{"ticket.pdf", testutil.PDF("Flight PNR ABC123 Indigo")}})
+	coupon := create(map[string]string{"url": "https://cred.club/offers"}, []filePart{{"coupon.txt", []byte("CRED coupon code SAVE20 valid till March")}})
+	photo := create(nil, []filePart{{"pixel.png", pngBytes}})
+	scan := create(nil, []filePart{{"scan.pdf", testutil.PDF("")}})
+
+	if photo.Files[0].ExtractionStatus != "pending" {
+		t.Fatalf("new file status = %q", photo.Files[0].ExtractionStatus)
+	}
+
+	n, err := e.worker.RunOnce(ctx)
+	if err != nil || n != 4 {
+		t.Fatalf("worker processed %d, err %v", n, err)
+	}
+	if n, _ := e.worker.RunOnce(ctx); n != 0 {
+		t.Fatalf("second round processed %d, want 0", n)
+	}
+
+	statusOf := func(c capture.Capture) string {
+		got := decode[capture.Capture](t, do(t, e.mux, httptest.NewRequest(http.MethodGet, "/api/captures/"+c.ID.String(), nil)))
+		return got.Files[0].ExtractionStatus
+	}
+	if s := statusOf(ticket); s != "succeeded" {
+		t.Fatalf("pdf status = %q", s)
+	}
+	if s := statusOf(scan); s != "empty" {
+		t.Fatalf("pdf without text status = %q", s)
+	}
+	if s := statusOf(photo); s != "unsupported" {
+		t.Fatalf("png status = %q", s)
+	}
+
+	type page struct {
+		Items []capture.SearchHit `json:"items"`
+	}
+	search := func(q string) page {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/search?q="+url.QueryEscape(q), nil)
+		rec := do(t, e.mux, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("search %q status = %d body = %s", q, rec.Code, rec.Body)
+		}
+		return decode[page](t, rec)
+	}
+
+	hits := search("biryani").Items
+	if len(hits) != 1 || hits[0].Capture.ID != note.ID || hits[0].MatchedFile != nil {
+		t.Fatalf("biryani hits %+v", hits)
+	}
+	if !strings.Contains(hits[0].Snippet, capture.SnippetStart+"biryani"+capture.SnippetStop) {
+		t.Fatalf("snippet = %q", hits[0].Snippet)
+	}
+
+	hits = search("PNR ABC123").Items
+	if len(hits) != 1 || hits[0].Capture.ID != ticket.ID || hits[0].MatchedFile == nil || *hits[0].MatchedFile != "ticket.pdf" {
+		t.Fatalf("pnr hits %+v", hits)
+	}
+
+	hits = search("coupons").Items
+	if len(hits) != 1 || hits[0].Capture.ID != coupon.ID || len(hits[0].Capture.Files) != 1 {
+		t.Fatalf("coupons hits %+v", hits)
+	}
+
+	if hits := search("nothing-matches-this").Items; len(hits) != 0 {
+		t.Fatalf("unexpected hits %+v", hits)
+	}
+
+	if rec := do(t, e.mux, httptest.NewRequest(http.MethodGet, "/api/search?q=+", nil)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty query status = %d", rec.Code)
 	}
 }

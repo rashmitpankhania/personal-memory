@@ -131,8 +131,16 @@ func (r *Repository) getOne(ctx context.Context, query string, arg any) (Capture
 	return captures[0], nil
 }
 
-const fileQuery = `SELECT f.id, f.capture_id, f.position, f.blob_sha256, f.file_name, f.media_type, b.size_bytes
-	FROM capture_files f JOIN blobs b ON b.sha256 = f.blob_sha256`
+const fileQuery = `SELECT f.id, f.capture_id, f.position, f.blob_sha256, f.file_name, f.media_type, b.size_bytes,
+		coalesce(x.status, 'pending')
+	FROM capture_files f
+	JOIN blobs b ON b.sha256 = f.blob_sha256
+	LEFT JOIN LATERAL (
+		SELECT e.status FROM file_extractions e
+		WHERE e.blob_sha256 = f.blob_sha256
+		ORDER BY e.created_at DESC
+		LIMIT 1
+	) x ON true`
 
 func (r *Repository) attachFiles(ctx context.Context, captures []Capture) error {
 	if len(captures) == 0 {
@@ -172,6 +180,85 @@ func scanCapture(row pgx.CollectableRow) (Capture, error) {
 
 func scanFile(row pgx.CollectableRow) (File, error) {
 	var f File
-	err := row.Scan(&f.ID, &f.CaptureID, &f.Position, &f.SHA256, &f.FileName, &f.MediaType, &f.SizeBytes)
+	err := row.Scan(&f.ID, &f.CaptureID, &f.Position, &f.SHA256, &f.FileName, &f.MediaType, &f.SizeBytes, &f.ExtractionStatus)
 	return f, err
+}
+
+const (
+	SnippetStart = string(rune(0xE000))
+	SnippetStop  = string(rune(0xE001))
+)
+
+var headlineOptions = `StartSel="` + SnippetStart + `", StopSel="` + SnippetStop + `", MaxWords=30, MinWords=12, MaxFragments=2, FragmentDelimiter=" … "`
+
+const searchQuery = `
+WITH q AS (SELECT websearch_to_tsquery('english', $1) AS query),
+hits AS (
+    SELECT c.id AS capture_id,
+           ts_rank(c.search_vector, q.query) AS rank,
+           NULL::text AS file_name,
+           ts_headline('english', left(coalesce(c.text_content, '') || ' ' || coalesce(c.url, ''), 300000), q.query, $3) AS snippet
+    FROM captures c CROSS JOIN q
+    WHERE c.search_vector @@ q.query
+  UNION ALL
+    SELECT f.capture_id,
+           ts_rank(e.search_vector, q.query),
+           f.file_name,
+           ts_headline('english', left(e.content, 300000), q.query, $3)
+    FROM file_extractions e
+    JOIN capture_files f ON f.blob_sha256 = e.blob_sha256
+    CROSS JOIN q
+    WHERE e.status = 'succeeded' AND e.search_vector @@ q.query
+),
+best AS (
+    SELECT DISTINCT ON (capture_id) capture_id, rank, file_name, snippet
+    FROM hits
+    ORDER BY capture_id, rank DESC
+)
+SELECT capture_id, rank, file_name, snippet
+FROM best
+ORDER BY rank DESC, capture_id DESC
+LIMIT $2`
+
+func (r *Repository) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
+	rows, err := r.pool.Query(ctx, searchQuery, query, limit, headlineOptions)
+	if err != nil {
+		return nil, fmt.Errorf("search: %w", err)
+	}
+	hits, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SearchHit, error) {
+		var h SearchHit
+		err := row.Scan(&h.Capture.ID, &h.Rank, &h.MatchedFile, &h.Snippet)
+		return h, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("scan search hits: %w", err)
+	}
+	if len(hits) == 0 {
+		return hits, nil
+	}
+
+	ids := make([]string, len(hits))
+	for i, h := range hits {
+		ids[i] = h.Capture.ID.String()
+	}
+	rows, err = r.pool.Query(ctx, `SELECT `+captureColumns+` FROM captures WHERE id = ANY($1::uuid[])`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("load search captures: %w", err)
+	}
+	captures, err := pgx.CollectRows(rows, scanCapture)
+	if err != nil {
+		return nil, fmt.Errorf("scan search captures: %w", err)
+	}
+	if err := r.attachFiles(ctx, captures); err != nil {
+		return nil, err
+	}
+
+	byID := make(map[uuid.UUID]Capture, len(captures))
+	for _, c := range captures {
+		byID[c.ID] = c
+	}
+	for i := range hits {
+		hits[i].Capture = byID[hits[i].Capture.ID]
+	}
+	return hits, nil
 }
