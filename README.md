@@ -16,7 +16,7 @@ internal/config/         environment variables
 internal/database/       pgx pool and embedded SQL migrations (golang-migrate)
 internal/blob/           content-addressed file store on the local filesystem
 internal/capture/        capture domain: model, validation, Postgres repository, search, HTTP handlers
-internal/extraction/     text extractors (text, PDF, Office) and the background worker
+internal/extraction/     text extractors (text, PDF, Office, Tesseract OCR) and the background worker
 internal/httpx/          JSON helpers and middleware (auth, request log, panic recovery)
 web/                     React + TypeScript (Vite) web app
 ios/                     iOS host app + Share Extension (XcodeGen project spec)
@@ -72,6 +72,29 @@ tailscale serve status
 
 On the iPhone, install Tailscale, sign in with the same account and open the `https://<machine>.<tailnet>.ts.net` address that `tailscale serve status` shows. The API keeps listening on `127.0.0.1` only. Tailscale forwards to it, so no firewall rule or port forwarding is needed.
 
+## Run everything in Docker (includes OCR)
+
+The Docker image contains the API, the built web app and Tesseract OCR. This is the recommended way to run the home server or a cloud VM.
+
+```powershell
+$env:PM_API_TOKEN = "<your token>"
+docker compose --profile app up -d --build
+```
+
+Open http://localhost:8080. Plain `docker compose up -d` still starts only PostgreSQL, for local development with `go run`.
+
+- Original files live in the Docker volume `personal-memory_api-data`, mounted at `/data`.
+- The container restarts by itself (`restart: unless-stopped`).
+- Logs: `docker compose logs -f api`.
+
+## OCR (text in images)
+
+When the `tesseract` program is available, images (JPEG, PNG, GIF, WebP) are read with OCR and their text becomes searchable. Without it, the API starts normally and images show "no text extraction yet". Images saved earlier are processed automatically once OCR becomes available.
+
+- Docker: already included.
+- Windows without Docker: `winget install UB-Mannheim.TesseractOCR`, then set `$env:PM_TESSERACT_PATH = "C:\Program Files\Tesseract-OCR\tesseract.exe"`.
+- More languages: install the language data (for example `tesseract-ocr-data-hin` in Alpine) and set `PM_OCR_LANGS=eng+hin`.
+
 ### Configuration
 
 | Variable | Default | Purpose |
@@ -82,6 +105,8 @@ On the iPhone, install Tailscale, sign in with the same account and open the `ht
 | `PM_STORAGE_DIR` | `./data` | Where original files are stored |
 | `PM_MAX_UPLOAD_MB` | `200` | Maximum request and file size |
 | `PM_WEB_DIR` | empty | Folder with the built web app (`web/dist`). When set, the API serves it at `/` |
+| `PM_TESSERACT_PATH` | `tesseract` | Tesseract program for OCR. OCR is off when it is not found |
+| `PM_OCR_LANGS` | `eng` | Tesseract languages, for example `eng+hin` |
 
 Migrations run automatically when the API starts.
 
@@ -100,7 +125,7 @@ All `/api/*` routes need `Authorization: Bearer <PM_API_TOKEN>`.
 
 Search uses PostgreSQL full-text search with English stemming (`coupons` finds `coupon`). It supports `"exact phrase"`, `or` and `-exclude`. Queries of 3 or more characters also match as a substring anywhere (`SAVE` finds `SAVE20`). Whole-word matches rank first. Each result has a `snippet` with matches wrapped in U+E000 / U+E001 and `matched_file` when the match was inside a file.
 
-After a file is saved, a background worker extracts its text: plain text, PDFs with a text layer, and DOCX/XLSX/PPTX. Each file shows `extraction_status`: `pending`, `succeeded`, `empty` (no text found, for example a scanned PDF), `failed` or `unsupported` (images, until OCR exists).
+After a file is saved, a background worker extracts its text: plain text, PDFs with a text layer, DOCX/XLSX/PPTX, and images through OCR when Tesseract is available. Each file shows `extraction_status` (`pending`, `succeeded`, `empty`, `failed`, `unsupported`) and `extractor` (for example `pdf_text` or `tesseract_ocr`).
 
 `POST /api/captures` fields, all optional, but at least one of `text`, `url`, `file` is required:
 
@@ -121,7 +146,7 @@ curl.exe -H "Authorization: Bearer $env:PM_API_TOKEN" -H "Idempotency-Key: demo-
 
 ## Tests
 
-Unit tests run anywhere. The capture tests need a real PostgreSQL database and skip without one.
+Unit tests run anywhere. The capture tests need a real PostgreSQL database, and the OCR tests need `tesseract`. Both skip when their dependency is missing.
 
 ```powershell
 docker compose exec postgres createdb -U memory memory_test

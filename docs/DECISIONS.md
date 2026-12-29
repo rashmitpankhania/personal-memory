@@ -229,3 +229,62 @@ Full-text search only matches whole words, so `SAVE` did not find `SAVE20`. Sear
 | 3 | `internal/extraction/extractors.go` | function values in structs, named results with `recover`, `encoding/xml` token streaming, `archive/zip` |
 | 4 | `internal/capture/repository.go` (`Search`) | CTEs, `UNION ALL`, `DISTINCT ON`, `ts_rank`, `ts_headline` |
 | 5 | `internal/database/migrations/000002…`, `000003…` | generated columns, GIN indexes, changing a constraint safely |
+
+---
+
+# Decisions — milestone 3: OCR and the Docker image
+
+## What milestone 3 adds
+
+- Images (JPEG, PNG, GIF, WebP) are read with Tesseract OCR, so text in screenshots and photos becomes searchable.
+- Images saved before OCR was available are processed automatically once it is.
+- The API, the web app and Tesseract come together in one Docker image. Docker Compose can run the whole system.
+- The web app shows "text read by OCR" for those files.
+
+## Decisions
+
+### D25. Tesseract as a separate program, called with `os/exec`
+
+The worker runs `tesseract stdin stdout -l eng --psm 3` and pipes the image in through stdin. If `tesseract` is not installed, the API logs "OCR disabled" and starts normally.
+
+- Alternative: `gosseract`, Go bindings for the Tesseract C library. It needs cgo and the C headers at build time, so the static binary and cross-compiling would no longer work.
+- Alternative: a cloud OCR service (Google Vision, AWS Textract) or an AI vision model. These read photos better, but cost money per image and send your documents to a third party. Possible later as an opt-in second extractor.
+- Each OCR run is limited to 2 minutes. Tesseract's error output is stored with `failed` rows, capped at 500 characters.
+
+### D26. Extractor registry and "current extractor per media type"
+
+`NewRegistry(ocr)` maps each media type to one extractor. The worker no longer asks "which blobs have no extraction row?". It asks "which blobs have no row from the *current* extractor for their media type?".
+
+- That is why old images are picked up again: they had an `unsupported` row from `none`, but the current extractor for PNG is now `tesseract_ocr`.
+- The same rule makes re-running after a version bump automatic: change `Version: 1` to `2` and every affected file is extracted again.
+- Old rows are kept as history. The file's status shows the newest row.
+- The mapping is sent to SQL as three parallel arrays (`unnest($2::text[], $3::text[], $4::int[])`), so the query and the Go code always agree.
+
+### D27. Shutting down never marks a file as failed
+
+When the server stops in the middle of OCR, the context is cancelled and Tesseract is killed. The worker then returns without saving a row, so the file is processed again on the next start. Without this check, every restart during OCR would leave a permanent `failed` row.
+
+### D28. One Docker image with three build stages
+
+```
+golang:1.27-alpine  -> builds the static Go binary
+node:24-alpine      -> builds the web app
+alpine:3.20         -> runtime: binary + web files + tesseract, runs as a non-root user, files in /data
+```
+
+- The API service in `docker-compose.yml` is in the `app` profile. `docker compose up -d` still starts only PostgreSQL for development; `--profile app` starts everything.
+- Only the runtime stage was verified at first, because Docker Hub was blocked. The Go and Node build stages are standard but not yet built. Build it once on the home laptop.
+- A lesson from verification: files copied into a volume with `docker cp` belong to root, so the app user could not write there. Fix: `chown -R app:app /data` once.
+
+### D29. OCR tests run inside the Linux image
+
+Tests that need Tesseract skip when it is missing, so `go test ./...` stays green on Windows. To run them for real: `GOOS=linux go test -c` compiles each test package into a Linux binary, and the binary runs inside the image next to Tesseract and the real PostgreSQL. The first run caught a bad test image: a blocky bitmap font that OCR misread. The test image now uses the Go TrueType font.
+
+## Known gaps after milestone 3
+
+1. HEIC/HEIF photos (the iPhone default) are not read. Tesseract cannot open them. Fix: convert to PNG first (for example with `libheif`), or have the Share Extension send JPEG.
+2. Scanned PDFs are still `empty`. Fix: render pages to images (`pdftoppm`) and OCR each page.
+3. OCR quality on phone photos (angle, shadows, low contrast) is limited. There is no image clean-up before OCR.
+4. Only English by default. Hindi needs the `hin` language data and `PM_OCR_LANGS=eng+hin`.
+5. OCR text can contain misread characters, and search trusts it like any other extracted text. It is marked by `extractor = tesseract_ocr`.
+6. No backups of the `api-data` and `postgres-data` volumes yet.
