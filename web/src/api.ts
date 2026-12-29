@@ -1,0 +1,69 @@
+export type CaptureSource = 'ios_share' | 'web' | 'api'
+
+export type CaptureFile = {
+  id: string
+  position: number
+  sha256: string
+  file_name: string
+  media_type: string
+  size_bytes: number
+}
+
+export type Capture = {
+  id: string
+  source: CaptureSource
+  text: string | null
+  url: string | null
+  captured_at: string
+  received_at: string
+  files: CaptureFile[]
+}
+
+export type CapturePage = {
+  items: Capture[]
+  next_before: string | null
+}
+
+const TOKEN_KEY = 'pm.apiToken'
+
+export const getToken = () => localStorage.getItem(TOKEN_KEY)
+export const setToken = (token: string) => localStorage.setItem(TOKEN_KEY, token)
+export const clearToken = () => localStorage.removeItem(TOKEN_KEY)
+
+export class UnauthorizedError extends Error {}
+
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers)
+  headers.set('Authorization', `Bearer ${getToken() ?? ''}`)
+
+  const res = await fetch(path, { ...init, headers })
+  if (res.status === 401) {
+    throw new UnauthorizedError('The API token was rejected')
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    throw new Error(body?.error ?? `Request failed with status ${res.status}`)
+  }
+  return res
+}
+
+export async function listCaptures(before?: string): Promise<CapturePage> {
+  const params = new URLSearchParams({ limit: '20' })
+  if (before) params.set('before', before)
+  const res = await request(`/api/captures?${params}`)
+  return res.json()
+}
+
+export async function createCapture(form: FormData, idempotencyKey: string): Promise<Capture> {
+  const res = await request('/api/captures', {
+    method: 'POST',
+    body: form,
+    headers: { 'Idempotency-Key': idempotencyKey },
+  })
+  return res.json()
+}
+
+export async function fetchFile(fileId: string): Promise<Blob> {
+  const res = await request(`/api/files/${fileId}/content`)
+  return res.blob()
+}
