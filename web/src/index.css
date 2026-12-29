@@ -177,3 +177,28 @@ button.link {
 .error {
   color: #cf222e;
 }
+
+.search {
+  margin: 8px 0 0;
+}
+
+input[type='search'] {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid #cfd4da;
+  border-radius: 6px;
+}
+
+.snippet {
+  margin: 8px 0;
+  padding: 6px 10px;
+  background: #f6f8fa;
+  border-left: 3px solid #2f6feb;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+mark {
+  background: #fff3b0;
+  padding: 0 2px;
+}

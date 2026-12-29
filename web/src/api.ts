@@ -1,5 +1,7 @@
 export type CaptureSource = 'ios_share' | 'web' | 'api'
 
+export type ExtractionStatus = 'pending' | 'succeeded' | 'empty' | 'failed' | 'unsupported'
+
 export type CaptureFile = {
   id: string
   position: number
@@ -7,6 +9,7 @@ export type CaptureFile = {
   file_name: string
   media_type: string
   size_bytes: number
+  extraction_status: ExtractionStatus
 }
 
 export type Capture = {
@@ -23,6 +26,16 @@ export type CapturePage = {
   items: Capture[]
   next_before: string | null
 }
+
+export type SearchHit = {
+  capture: Capture
+  rank: number
+  matched_file: string | null
+  snippet: string
+}
+
+export const SNIPPET_START = String.fromCharCode(0xe000)
+export const SNIPPET_STOP = String.fromCharCode(0xe001)
 
 const TOKEN_KEY = 'pm.apiToken'
 
@@ -61,6 +74,12 @@ export async function createCapture(form: FormData, idempotencyKey: string): Pro
     headers: { 'Idempotency-Key': idempotencyKey },
   })
   return res.json()
+}
+
+export async function searchCaptures(query: string): Promise<SearchHit[]> {
+  const res = await request(`/api/search?${new URLSearchParams({ q: query })}`)
+  const body: { items: SearchHit[] } = await res.json()
+  return body.items
 }
 
 export async function fetchFile(fileId: string): Promise<Blob> {
