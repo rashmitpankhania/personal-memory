@@ -148,7 +148,7 @@ function FileItem({ file, onError }: { file: CaptureFile; onError: (err: unknown
       <div className="file-info">
         <span className="file-name">{file.file_name}</span>
         <span className="muted">
-          {file.media_type} · {formatBytes(file.size_bytes)} · {extractionLabels[file.extraction_status]}
+          {file.media_type} · {formatBytes(file.size_bytes)} · {extractionLabel(file)}
         </span>
       </div>
       <div className="file-actions">
@@ -163,6 +163,11 @@ function FileItem({ file, onError }: { file: CaptureFile; onError: (err: unknown
       </div>
     </li>
   )
+}
+
+function extractionLabel(file: CaptureFile) {
+  if (file.extraction_status === 'succeeded' && file.extractor === 'tesseract_ocr') return 'text read by OCR'
+  return extractionLabels[file.extraction_status]
 }
 
 function formatDate(iso: string) {

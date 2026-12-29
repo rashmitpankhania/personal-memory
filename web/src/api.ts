@@ -10,6 +10,7 @@ export type CaptureFile = {
   media_type: string
   size_bytes: number
   extraction_status: ExtractionStatus
+  extractor: string | null
 }
 
 export type Capture = {
