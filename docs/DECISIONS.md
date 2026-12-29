@@ -151,3 +151,71 @@ Two components and one `fetch` wrapper. The Vite dev server proxies `/api` to th
 | 8 | `internal/capture/repository.go` | pgx, transactions, `defer tx.Rollback`, `ON CONFLICT` |
 | 9 | `internal/database/database.go` | `//go:embed`, blank import for driver registration (`_ "..."`) |
 | 10 | `*_test.go` | table-driven tests, `t.Run`, `t.Helper`, `t.TempDir`, generics in `decode[T]` |
+
+---
+
+# Decisions — milestone 2: search and text extraction
+
+## What milestone 2 adds
+
+- `GET /api/search?q=` searches capture text, URLs, and the text inside files.
+- A background worker extracts text from plain text, PDFs with a text layer, and DOCX/XLSX/PPTX files.
+- Each file shows its extraction status in the API and the web app.
+- The web app has a search box and shows where each match was found, with the matched words highlighted.
+
+## Decisions
+
+### D18. PostgreSQL full-text search, not pgvector or a search engine
+
+A generated `tsvector` column on `captures` and on `file_extractions`, each with a GIN index. Queries use `websearch_to_tsquery('english', …)`, so `"exact phrase"`, `or` and `-word` work, and English stemming makes `coupons` match `coupon`.
+
+- Alternative: pgvector embeddings. They find meaning ("discount code" finds "CRED offer"), but need an embedding model, cost money per capture and miss exact codes like `ZX481`. They come later and will be combined with this ("hybrid search").
+- Alternative: Elasticsearch or Meilisearch. A second datastore to run, back up and keep in sync. Not justified for one person's data.
+- Trade-offs: English stemming is wrong for Hindi or mixed text. Partial words do not match (`SAVE` does not find `SAVE20`). `pg_trgm` can add fuzzy and partial matching later.
+
+### D19. Extracted text is stored separately, per blob, with the extractor's name and version
+
+`file_extractions` has one row per unique file content, not per capture. A PDF shared 3 times is extracted once. The original blob is never changed (principle 3.4).
+
+Each row records which extractor produced it and its version, plus a status: `succeeded`, `empty`, `failed` or `unsupported`. Extracted text is machine output, so it stays apart from what you typed. This is the first step toward "facts vs inferences" (principle 3.2).
+
+### D20. In-process worker that derives its work from the data, not a job queue
+
+The worker asks the database "which blobs have no extraction row yet?" and processes them. It wakes immediately when a capture with files is saved (a buffered channel with 1 slot) and also every 30 seconds.
+
+- If the server crashes mid-extraction, nothing is lost: the blob still has no row, so the next round picks it up.
+- Alternative: River, from the original plan. It adds retries with backoff, scheduling, priorities and a queue table. Not needed for one job type that is safe to re-run. Revisit when AI extraction arrives: rate limits, retries and costs make a real queue worth it.
+- The worker runs as a goroutine inside the API process. `main` waits for it to stop before closing the database pool.
+
+### D21. Search snippets use private-use Unicode markers, not HTML
+
+`ts_headline` wraps matched words in U+E000 and U+E001 instead of `<b>`. The web app splits on those characters and renders `<mark>` elements itself. A capture that contains HTML can never inject markup into the page, and no `dangerouslySetInnerHTML` is needed.
+
+### D22. Limits and failure handling
+
+- Extracted text is capped at 2 MiB per file. The search index covers the first 300,000 characters. PostgreSQL limits one `tsvector` to 1 MB, and an insert above that would fail.
+- The PDF library is pure Go (`ledongthuc/pdf`), so there's nothing to install. A broken PDF can make it panic; the extractor recovers and records `failed`.
+- Office files are ZIPs. Reads are size-limited to protect against ZIP bombs.
+- A PDF with no text layer (a scan) gives `empty`, not `succeeded`, so the web app does not claim the file is searchable.
+
+### D23. Migration 000003 instead of editing 000002
+
+The `empty` status came after migration 000002 had already run on two databases. Editing an applied migration would leave those databases different from new ones. Migration 000003 changes the constraint and backfills existing rows instead. Rule: once a migration has run anywhere, it is never edited.
+
+## Known gaps after milestone 2
+
+1. Images and scanned PDFs have no text yet. Next step: Tesseract OCR as a new extractor, which is free and runs locally.
+2. `failed` extractions are not retried. A new extractor version should re-run them.
+3. No partial-word or typo-tolerant search yet (`pg_trgm`).
+4. The web app does not refresh `reading text…` by itself. Reload the page.
+5. There is no endpoint to view the extracted text of a file. It would help you check extraction quality.
+
+## Reading order for milestone 2
+
+| Order | File | Go ideas in it |
+|---|---|---|
+| 1 | `internal/extraction/worker.go` | goroutine loop, `select` over context, ticker and channel; non-blocking send in `Notify` |
+| 2 | `cmd/api/main.go` | starting the worker, `defer` order, waiting on a `done` channel at shutdown |
+| 3 | `internal/extraction/extractors.go` | function values in structs, named results with `recover`, `encoding/xml` token streaming, `archive/zip` |
+| 4 | `internal/capture/repository.go` (`Search`) | CTEs, `UNION ALL`, `DISTINCT ON`, `ts_rank`, `ts_headline` |
+| 5 | `internal/database/migrations/000002…`, `000003…` | generated columns, GIN indexes, changing a constraint safely |

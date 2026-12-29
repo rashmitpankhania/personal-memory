@@ -15,7 +15,8 @@ cmd/api/                 entry point: config, wiring, HTTP server, graceful shut
 internal/config/         environment variables
 internal/database/       pgx pool and embedded SQL migrations (golang-migrate)
 internal/blob/           content-addressed file store on the local filesystem
-internal/capture/        capture domain: model, validation, Postgres repository, HTTP handlers
+internal/capture/        capture domain: model, validation, Postgres repository, search, HTTP handlers
+internal/extraction/     text extractors (text, PDF, Office) and the background worker
 internal/httpx/          JSON helpers and middleware (auth, request log, panic recovery)
 web/                     React + TypeScript (Vite) web app
 ios/                     iOS host app + Share Extension (XcodeGen project spec)
@@ -95,6 +96,11 @@ All `/api/*` routes need `Authorization: Bearer <PM_API_TOKEN>`.
 | `GET /api/captures?limit=50&before=<id>` | Newest first, keyset pagination |
 | `GET /api/captures/{id}` | One capture |
 | `GET /api/files/{id}/content` | Original file bytes |
+| `GET /api/search?q=<words>` | Full-text search over capture text, URLs and text extracted from files |
+
+Search uses PostgreSQL full-text search with English stemming (`coupons` finds `coupon`). It supports `"exact phrase"`, `or` and `-exclude`. Each result has a `snippet` with matches wrapped in U+E000 / U+E001 and `matched_file` when the match was inside a file.
+
+After a file is saved, a background worker extracts its text: plain text, PDFs with a text layer, and DOCX/XLSX/PPTX. Each file shows `extraction_status`: `pending`, `succeeded`, `empty` (no text found, for example a scanned PDF), `failed` or `unsupported` (images, until OCR exists).
 
 `POST /api/captures` fields, all optional, but at least one of `text`, `url`, `file` is required:
 
