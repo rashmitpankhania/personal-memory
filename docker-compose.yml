@@ -15,5 +15,21 @@ services:
       timeout: 3s
       retries: 30
 
+  api:
+    profiles: ["app"]
+    build: .
+    environment:
+      PM_API_TOKEN: ${PM_API_TOKEN:-}
+      PM_DATABASE_URL: postgres://memory:memory@postgres:5432/memory?sslmode=disable
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - api-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres-data:
+  api-data:
