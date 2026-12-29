@@ -202,11 +202,21 @@ The worker asks the database "which blobs have no extraction row yet?" and proce
 
 The `empty` status came after migration 000002 had already run on two databases. Editing an applied migration would leave those databases different from new ones. Migration 000003 changes the constraint and backfills existing rows instead. Rule: once a migration has run anywhere, it is never edited.
 
+### D24. Substring matching with `pg_trgm`, ranked below whole-word matches
+
+Full-text search only matches whole words, so `SAVE` did not find `SAVE20`. Search now also runs a case-insensitive substring match (`ILIKE '%…%'`) over capture text, URLs and extracted file text. GIN trigram indexes (`pg_trgm`) keep it fast.
+
+- Whole-word matches always rank above substring-only matches. Within each group, results are ordered by `ts_rank`.
+- Substring matching needs at least 3 characters, because trigram indexes cannot help with shorter strings and 1–2 characters match almost everything.
+- `%`, `_` and `\` in the query are escaped, so they are searched literally.
+- The snippet for a substring match is a window around the first match. Go highlights every match in it case-insensitively.
+- Typos are still not handled: `omething` does not find `soemthing`. `pg_trgm` similarity (`%` operator) can add fuzzy matching later.
+
 ## Known gaps after milestone 2
 
 1. Images and scanned PDFs have no text yet. Next step: Tesseract OCR as a new extractor, which is free and runs locally.
 2. `failed` extractions are not retried. A new extractor version should re-run them.
-3. No partial-word or typo-tolerant search yet (`pg_trgm`).
+3. No typo-tolerant search yet (`pg_trgm` similarity).
 4. The web app does not refresh `reading text…` by itself. Reload the page.
 5. There is no endpoint to view the extracted text of a file. It would help you check extraction quality.
 

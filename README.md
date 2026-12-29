@@ -98,7 +98,7 @@ All `/api/*` routes need `Authorization: Bearer <PM_API_TOKEN>`.
 | `GET /api/files/{id}/content` | Original file bytes |
 | `GET /api/search?q=<words>` | Full-text search over capture text, URLs and text extracted from files |
 
-Search uses PostgreSQL full-text search with English stemming (`coupons` finds `coupon`). It supports `"exact phrase"`, `or` and `-exclude`. Each result has a `snippet` with matches wrapped in U+E000 / U+E001 and `matched_file` when the match was inside a file.
+Search uses PostgreSQL full-text search with English stemming (`coupons` finds `coupon`). It supports `"exact phrase"`, `or` and `-exclude`. Queries of 3 or more characters also match as a substring anywhere (`SAVE` finds `SAVE20`). Whole-word matches rank first. Each result has a `snippet` with matches wrapped in U+E000 / U+E001 and `matched_file` when the match was inside a file.
 
 After a file is saved, a background worker extracts its text: plain text, PDFs with a text layer, and DOCX/XLSX/PPTX. Each file shows `extraction_status`: `pending`, `succeeded`, `empty` (no text found, for example a scanned PDF), `failed` or `unsupported` (images, until OCR exists).
 
