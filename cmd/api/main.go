@@ -62,6 +62,10 @@ func run(logger *slog.Logger) error {
 	root := http.NewServeMux()
 	root.HandleFunc("GET /health", health(pool))
 	root.Handle("/api/", httpx.BearerAuth(cfg.APIToken, api))
+	if cfg.WebDir != "" {
+		root.Handle("/", http.FileServer(http.Dir(cfg.WebDir)))
+		logger.Info("serving web app", "dir", cfg.WebDir)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

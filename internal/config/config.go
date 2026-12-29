@@ -13,6 +13,7 @@ type Config struct {
 	StorageDir     string
 	APIToken       string
 	MaxUploadBytes int64
+	WebDir         string
 }
 
 const minTokenLength = 32
@@ -23,6 +24,7 @@ func Load() (Config, error) {
 		DatabaseURL: getenv("PM_DATABASE_URL", "postgres://memory:memory@localhost:5433/memory?sslmode=disable"),
 		StorageDir:  getenv("PM_STORAGE_DIR", "./data"),
 		APIToken:    os.Getenv("PM_API_TOKEN"),
+		WebDir:      os.Getenv("PM_WEB_DIR"),
 	}
 
 	maxMB, err := strconv.ParseInt(getenv("PM_MAX_UPLOAD_MB", "200"), 10, 64)

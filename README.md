@@ -47,6 +47,30 @@ npm run dev
 
 Open http://localhost:5173 and paste the token.
 
+## Run as a home server (one process, phone access through Tailscale)
+
+The API can serve the built web app itself, so the server runs one process on one port.
+
+```powershell
+cd web
+npm ci
+npm run build
+cd ..
+
+$env:PM_API_TOKEN = "<your token>"
+$env:PM_WEB_DIR = "web/dist"
+go run ./cmd/api
+```
+
+Open http://localhost:8080. Then publish it privately to your own devices:
+
+```powershell
+tailscale serve --bg 8080
+tailscale serve status
+```
+
+On the iPhone, install Tailscale, sign in with the same account and open the `https://<machine>.<tailnet>.ts.net` address that `tailscale serve status` shows. The API keeps listening on `127.0.0.1` only. Tailscale forwards to it, so no firewall rule or port forwarding is needed.
+
 ### Configuration
 
 | Variable | Default | Purpose |
@@ -56,6 +80,7 @@ Open http://localhost:5173 and paste the token.
 | `PM_DATABASE_URL` | `postgres://memory:memory@localhost:5433/memory?sslmode=disable` | PostgreSQL connection |
 | `PM_STORAGE_DIR` | `./data` | Where original files are stored |
 | `PM_MAX_UPLOAD_MB` | `200` | Maximum request and file size |
+| `PM_WEB_DIR` | empty | Folder with the built web app (`web/dist`). When set, the API serves it at `/` |
 
 Migrations run automatically when the API starts.
 
