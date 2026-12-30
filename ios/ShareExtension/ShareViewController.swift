@@ -82,7 +82,10 @@ final class ShareModel: ObservableObject {
         phase = .uploading
         canRetry = false
         do {
-            try await CaptureUploader(settings: settings).upload(payload, idempotencyKey: idempotencyKey, capturedAt: capturedAt)
+            var fields: [(String, String)] = [("source", "ios_share"), ("captured_at", Timestamp.string(capturedAt))]
+            if let text = payload.text { fields.append(("text", text)) }
+            if let url = payload.url { fields.append(("url", url.absoluteString)) }
+            try await APIClient(settings: settings).createCapture(fields: fields, files: payload.files, idempotencyKey: idempotencyKey, workDirectory: payload.directory)
             phase = .done
             payload.cleanUp()
             try? await Task.sleep(for: .milliseconds(600))

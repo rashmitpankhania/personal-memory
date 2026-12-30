@@ -3,15 +3,9 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct SharePayload {
-    struct StagedFile {
-        let url: URL
-        let fileName: String
-        let mimeType: String
-    }
-
     var text: String?
     var url: URL?
-    var files: [StagedFile] = []
+    var files: [UploadFile] = []
     let directory: URL
 
     static func load(from items: [NSExtensionItem]) async throws -> SharePayload {
@@ -93,7 +87,7 @@ struct SharePayload {
         }
     }
 
-    private static func stageFile(_ provider: NSItemProvider, in directory: URL) async throws -> StagedFile? {
+    private static func stageFile(_ provider: NSItemProvider, in directory: URL) async throws -> UploadFile? {
         let typeIdentifier = provider.registeredTypeIdentifiers.first { identifier in
             guard let type = UTType(identifier) else { return false }
             return type.conforms(to: .data) && !type.conforms(to: .url)
@@ -112,7 +106,7 @@ struct SharePayload {
         return nil
     }
 
-    private static func copyFileURL(_ provider: NSItemProvider, into directory: URL) async throws -> StagedFile? {
+    private static func copyFileURL(_ provider: NSItemProvider, into directory: URL) async throws -> UploadFile? {
         let item = try await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil)
         let source: URL?
         switch item {
@@ -133,14 +127,14 @@ struct SharePayload {
         let destination = directory.appending(path: UUID().uuidString)
         try FileManager.default.copyItem(at: source, to: destination)
         let type = UTType(filenameExtension: source.pathExtension)
-        return StagedFile(
+        return UploadFile(
             url: destination,
             fileName: source.lastPathComponent,
             mimeType: type?.preferredMIMEType ?? "application/octet-stream"
         )
     }
 
-    private static func copyFileRepresentation(_ provider: NSItemProvider, typeIdentifier: String, into directory: URL) async throws -> StagedFile {
+    private static func copyFileRepresentation(_ provider: NSItemProvider, typeIdentifier: String, into directory: URL) async throws -> UploadFile {
         let type = UTType(typeIdentifier)
         let suggestedName = provider.suggestedName
         return try await withCheckedThrowingContinuation { continuation in
@@ -152,7 +146,7 @@ struct SharePayload {
                 do {
                     let destination = directory.appending(path: UUID().uuidString)
                     try FileManager.default.copyItem(at: tempURL, to: destination)
-                    continuation.resume(returning: StagedFile(
+                    continuation.resume(returning: UploadFile(
                         url: destination,
                         fileName: SharePayload.fileName(suggested: suggestedName, fallback: tempURL.lastPathComponent, type: type),
                         mimeType: type?.preferredMIMEType ?? "application/octet-stream"
@@ -164,7 +158,7 @@ struct SharePayload {
         }
     }
 
-    private static func stageImageObject(_ provider: NSItemProvider, into directory: URL) async throws -> StagedFile {
+    private static func stageImageObject(_ provider: NSItemProvider, into directory: URL) async throws -> UploadFile {
         let image: UIImage = try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadObject(ofClass: UIImage.self) { object, error in
                 if let image = object as? UIImage {
@@ -178,7 +172,7 @@ struct SharePayload {
 
         let destination = directory.appending(path: UUID().uuidString)
         try data.write(to: destination)
-        return StagedFile(
+        return UploadFile(
             url: destination,
             fileName: SharePayload.fileName(suggested: provider.suggestedName, fallback: "image", type: .png),
             mimeType: "image/png"

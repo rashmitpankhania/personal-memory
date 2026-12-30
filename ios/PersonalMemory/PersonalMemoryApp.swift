@@ -4,7 +4,20 @@ import SwiftUI
 struct PersonalMemoryApp: App {
     var body: some Scene {
         WindowGroup {
+            RootView()
+        }
+    }
+}
+
+struct RootView: View {
+    var body: some View {
+        TabView {
+            MemoryView()
+                .tabItem { Label("Memory", systemImage: "magnifyingglass") }
+            QuickCaptureView()
+                .tabItem { Label("Add", systemImage: "square.and.pencil") }
             SettingsView()
+                .tabItem { Label("Settings", systemImage: "gearshape") }
         }
     }
 }
