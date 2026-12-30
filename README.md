@@ -167,7 +167,7 @@ After a file is saved, a background worker extracts its text: plain text, PDFs w
 | `text` | Any UTF-8 text, up to 1 MiB, stored exactly as sent |
 | `url` | Absolute `http` or `https` URL |
 | `file` | Repeat for several files, up to 20. JPEG, PNG, GIF, WebP, HEIC/HEIF, PDF, plain text, DOCX/XLSX/PPTX |
-| `source` | `ios_share`, `web` or `api` (default) |
+| `source` | `ios_share` (Share Extension), `ios_app` (typed in the iPhone app), `web` or `api` (default) |
 | `captured_at` | RFC 3339 time the user shared it on the device. Defaults to the time the server received it |
 
 Send an `Idempotency-Key` header to make retries safe: the same key returns the first capture with `200` instead of creating a new one (`201`).

@@ -11,13 +11,14 @@ type Source string
 
 const (
 	SourceIOSShare Source = "ios_share"
+	SourceIOSApp   Source = "ios_app"
 	SourceWeb      Source = "web"
 	SourceAPI      Source = "api"
 )
 
 func ParseSource(s string) (Source, bool) {
 	switch src := Source(s); src {
-	case SourceIOSShare, SourceWeb, SourceAPI:
+	case SourceIOSShare, SourceIOSApp, SourceWeb, SourceAPI:
 		return src, true
 	}
 	return "", false

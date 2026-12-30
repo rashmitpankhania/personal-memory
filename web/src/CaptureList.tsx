@@ -14,7 +14,8 @@ const previewableImages = new Set(['image/jpeg', 'image/png', 'image/gif', 'imag
 const browserViewable = new Set([...previewableImages, 'application/pdf', 'text/plain'])
 
 const sourceLabels: Record<CaptureSource, string> = {
-  ios_share: 'iPhone',
+  ios_share: 'iPhone share',
+  ios_app: 'iPhone app',
   web: 'Web',
   api: 'API',
 }

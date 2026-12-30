@@ -1,4 +1,4 @@
-export type CaptureSource = 'ios_share' | 'web' | 'api'
+export type CaptureSource = 'ios_share' | 'ios_app' | 'web' | 'api'
 
 export type ExtractionStatus = 'pending' | 'succeeded' | 'empty' | 'failed' | 'unsupported'
 

@@ -432,3 +432,15 @@ func TestOCRProcessesImagesSavedBeforeOCRWasEnabled(t *testing.T) {
 		t.Fatalf("hits %+v", hits)
 	}
 }
+
+func TestCreateAcceptsIOSAppSource(t *testing.T) {
+	e := setup(t, 1<<20)
+
+	rec := do(t, e.mux, multipartRequest(t, map[string]string{"text": "call the bank tomorrow", "source": "ios_app"}, nil, ""))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body)
+	}
+	if c := decode[capture.Capture](t, rec); c.Source != capture.SourceIOSApp {
+		t.Fatalf("source = %q", c.Source)
+	}
+}
