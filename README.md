@@ -89,6 +89,35 @@ Open http://localhost:8080. Plain `docker compose up -d` still starts only Postg
 - The container restarts by itself (`restart: unless-stopped`).
 - Logs: `docker compose logs -f api`.
 
+## Reach it from your phone
+
+Settings go in a `.env` file next to `docker-compose.yml`. Docker Compose reads it automatically, and git ignores it.
+
+### Same Wi-Fi (default choice at home)
+
+```bash
+echo "PM_BIND_ADDR=0.0.0.0" >> .env
+docker compose --profile app up -d
+scutil --get LocalHostName
+```
+
+On the iPhone, use `http://<LocalHostName>.local:8080`, for example `http://Rashmits-MacBook-Air.local:8080`. The `.local` name stays the same even when the router gives the Mac a new IP address. `http://192.168.x.y:8080` also works.
+
+- When macOS asks whether Docker may accept incoming connections, allow it.
+- When iOS asks whether Personal Memory may find devices on the local network, allow it.
+- Traffic is plain HTTP, so the token crosses the Wi-Fi unencrypted. Use this only on a network you trust, never on public or office Wi-Fi. Without `PM_BIND_ADDR`, the API is reachable only from the Mac itself.
+
+### Anywhere, through Tailscale (optional)
+
+```bash
+docker compose --profile app --profile tailscale up -d
+docker compose logs tailscale
+```
+
+The first time, the log shows a login link. Open it and sign in with the same Tailscale account as your iPhone. The container joins your tailnet as `personal-memory` and serves the app at `https://personal-memory.<tailnet>.ts.net` with a real certificate. Nothing needs to be installed on the Mac itself. Turn on HTTPS certificates in the Tailscale admin console if the log asks for it.
+
+To switch Tailscale off again: `docker compose --profile tailscale stop tailscale`. Leave the profile out next time.
+
 ## OCR (text in images)
 
 When the `tesseract` program is available, images (JPEG, PNG, GIF, WebP) are read with OCR and their text becomes searchable. Without it, the API starts normally and images show "no text extraction yet". Images saved earlier are processed automatically once OCR becomes available.
@@ -102,7 +131,9 @@ When the `tesseract` program is available, images (JPEG, PNG, GIF, WebP) are rea
 | Variable | Default | Purpose |
 |---|---|---|
 | `PM_API_TOKEN` | required, 32+ chars | Bearer token for every `/api/*` request |
-| `PM_HTTP_ADDR` | `127.0.0.1:8080` | Listen address. Use `0.0.0.0:8080` so a phone on the same network can connect |
+| `PM_HTTP_ADDR` | `127.0.0.1:8080` | Listen address when running with `go run`. Use `0.0.0.0:8080` so a phone on the same network can connect |
+| `PM_BIND_ADDR` | `127.0.0.1` | Docker Compose only: host address the API port is published on. `0.0.0.0` makes it reachable on your Wi-Fi |
+| `TS_AUTHKEY` | empty | Docker Compose `tailscale` profile only: optional Tailscale auth key, instead of the login link |
 | `PM_DATABASE_URL` | `postgres://memory:memory@localhost:5433/memory?sslmode=disable` | PostgreSQL connection |
 | `PM_STORAGE_DIR` | `./data` | Where original files are stored |
 | `PM_MAX_UPLOAD_MB` | `200` | Maximum request and file size |

@@ -22,7 +22,7 @@ services:
       PM_API_TOKEN: ${PM_API_TOKEN:-}
       PM_DATABASE_URL: postgres://memory:memory@postgres:5432/memory?sslmode=disable
     ports:
-      - "127.0.0.1:8080:8080"
+      - "${PM_BIND_ADDR:-127.0.0.1}:8080:8080"
     volumes:
       - api-data:/data
     depends_on:
@@ -30,6 +30,23 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  tailscale:
+    profiles: ["tailscale"]
+    image: tailscale/tailscale:latest
+    environment:
+      TS_HOSTNAME: personal-memory
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./deploy/tailscale-serve.json:/config/serve.json:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   api-data:
+  tailscale-state:
