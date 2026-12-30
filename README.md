@@ -195,7 +195,7 @@ npm run build
 Needs a Mac with Xcode. The Xcode project is generated from `ios/project.yml`.
 
 1. `brew install xcodegen`
-2. In `ios/project.yml`, change `com.example.personalmemory` to a bundle ID prefix you own (keep `SHARED_KEYCHAIN_GROUP` matching it).
+2. The bundle ID prefix in `ios/project.yml` is `com.rashmitpankhania.personalmemory`. Change it (and `SHARED_KEYCHAIN_GROUP` with it) if you build under a different Apple ID.
 3. `cd ios && DEVELOPMENT_TEAM=<your 10-character team ID> xcodegen generate && open PersonalMemory.xcodeproj`. Without a team ID, signing fails and the shared Keychain does not work.
 4. Run the `PersonalMemory` scheme on your iPhone.
 5. In the app, enter the server URL (for example `http://192.168.1.10:8080`) and the API token, then tap **Save** and **Test connection**.
