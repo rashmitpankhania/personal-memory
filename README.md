@@ -120,7 +120,7 @@ To switch Tailscale off again: `docker compose --profile tailscale stop tailscal
 
 ## OCR (text in images)
 
-When the `tesseract` program is available, images (JPEG, PNG, GIF, WebP) are read with OCR and their text becomes searchable. Without it, the API starts normally and images show "no text extraction yet". Images saved earlier are processed automatically once OCR becomes available.
+When the `tesseract` program is available, images (JPEG, PNG, GIF, WebP) are read with OCR and their text becomes searchable. With `heif-convert` (libheif) also HEIC/HEIF photos, the iPhone default, and with `pdftoppm` (Poppler) also scanned PDFs: PDFs without a text layer are rendered page by page (up to 20 pages, 200 dpi) and read with OCR. Missing tools only switch off those formats. Images and PDFs saved earlier are processed again automatically when a new tool becomes available.
 
 - Docker: already included.
 - Windows without Docker: `winget install UB-Mannheim.TesseractOCR`, then set `$env:PM_TESSERACT_PATH = "C:\Program Files\Tesseract-OCR\tesseract.exe"`.

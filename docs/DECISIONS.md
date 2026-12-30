@@ -284,9 +284,26 @@ Tests that need Tesseract skip when it is missing, so `go test ./...` stays gree
 
 ## Known gaps after milestone 3
 
-1. HEIC/HEIF photos (the iPhone default) are not read. Tesseract cannot open them. Fix: convert to PNG first (for example with `libheif`), or have the Share Extension send JPEG.
-2. Scanned PDFs are still `empty`. Fix: render pages to images (`pdftoppm`) and OCR each page.
+1. ~~HEIC/HEIF photos are not read.~~ Fixed in milestone 4 (D30).
+2. ~~Scanned PDFs are still `empty`.~~ Fixed in milestone 4 (D30).
 3. OCR quality on phone photos (angle, shadows, low contrast) is limited. There is no image clean-up before OCR.
 4. Only English by default. Hindi needs the `hin` language data and `PM_OCR_LANGS=eng+hin`.
 5. OCR text can contain misread characters, and search trusts it like any other extracted text. It is marked by `extractor = tesseract_ocr`.
 6. No backups of the `api-data` and `postgres-data` volumes yet.
+
+---
+
+# Decisions — milestone 4: HEIC photos and scanned PDFs
+
+### D30. Convert first, then OCR, using two more command-line tools
+
+- **HEIC/HEIF** (what the iPhone camera saves): `heif-convert` from libheif turns the photo into a PNG in a temporary folder, then Tesseract reads the PNG. The stored original is never touched.
+- **Scanned PDFs**: the new `pdf_text_or_ocr` extractor first reads the text layer as before. Only when that gives no text does it render the pages with `pdftoppm` (Poppler) at 200 dpi, up to 20 pages, and OCR each page.
+- Both tools are optional, like Tesseract. The registry only maps HEIC and PDF to the OCR extractors when the tool exists. The startup log shows `"heic": true, "scanned_pdf": true`.
+- Because the PDF extractor's name changed, every PDF is extracted once more after the upgrade (D26). For PDFs with a text layer this is quick and gives the same text. For scanned PDFs it turns `empty` into searchable text. The old rows stay as history.
+- Alternative: the AI vision models or a cloud OCR API. These read difficult photos better, but cost money and send documents off the machine.
+- Test fixtures are generated: `heif-enc` makes a real HEIC from the test PNG, and `testutil.ScannedPDF` builds a PDF that contains only a JPEG image, like a scanner produces. Both tests ran inside the Docker image.
+
+### D31. PostgreSQL restarts by itself too
+
+Only the API had `restart: unless-stopped`. After Docker restarted, the database stayed down and the API kept crashing because it could not connect. Both services now restart, so a reboot brings the whole system back.
