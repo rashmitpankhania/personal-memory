@@ -60,6 +60,13 @@ func NewRegistry(ocr *OCR) *Registry {
 		for _, t := range ocrMediaTypes {
 			r.byMediaType[t] = ocr.Extractor()
 		}
+		if ocr.SupportsHEIF() {
+			r.byMediaType["image/heic"] = ocr.HEIFExtractor()
+			r.byMediaType["image/heif"] = ocr.HEIFExtractor()
+		}
+		if ocr.SupportsScannedPDF() {
+			r.byMediaType["application/pdf"] = ocr.PDFExtractor()
+		}
 	}
 	return r
 }

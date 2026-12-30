@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/jpeg"
 	"image/png"
 
 	"golang.org/x/image/font"
@@ -14,6 +15,23 @@ import (
 )
 
 func TextImage(lines ...string) []byte {
+	var out bytes.Buffer
+	if err := png.Encode(&out, textGray(lines)); err != nil {
+		panic(err)
+	}
+	return out.Bytes()
+}
+
+func TextJPEG(lines ...string) (data []byte, width, height int) {
+	img := textGray(lines)
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: 90}); err != nil {
+		panic(err)
+	}
+	return out.Bytes(), img.Bounds().Dx(), img.Bounds().Dy()
+}
+
+func textGray(lines []string) *image.Gray {
 	parsed, err := opentype.Parse(goregular.TTF)
 	if err != nil {
 		panic(err)
@@ -40,10 +58,5 @@ func TextImage(lines ...string) []byte {
 		d.Dot = fixed.P(pad, pad+(i+1)*lineHeight-16)
 		d.DrawString(l)
 	}
-
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
-		panic(err)
-	}
-	return out.Bytes()
+	return img
 }

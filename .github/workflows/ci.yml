@@ -32,7 +32,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr poppler-utils libheif-examples
+      - run: sudo apt-get install -y libheif-plugin-libde265 libheif-plugin-x265 || true
       - run: go vet ./...
       - run: go test -count=1 ./...
 

@@ -18,7 +18,7 @@ COPY web ./
 RUN npm run build
 
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates tesseract-ocr tesseract-ocr-data-eng \
+RUN apk add --no-cache ca-certificates tesseract-ocr tesseract-ocr-data-eng libheif-tools poppler-utils \
     && adduser -D -u 10001 app \
     && mkdir /data \
     && chown app:app /data

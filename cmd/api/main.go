@@ -59,7 +59,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		logger.Info("OCR disabled", "reason", err.Error())
 	} else {
-		logger.Info("OCR enabled", "tesseract", ocr.Version, "languages", cfg.OCRLanguages)
+		logger.Info("OCR enabled", "tesseract", ocr.Version, "languages", cfg.OCRLanguages, "heic", ocr.SupportsHEIF(), "scanned_pdf", ocr.SupportsScannedPDF())
 	}
 
 	worker := extraction.NewWorker(extraction.NewRepository(pool), extraction.NewRegistry(ocr), blobs, logger)
