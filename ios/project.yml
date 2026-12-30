@@ -16,8 +16,10 @@ targets:
     sources:
       - PersonalMemory
       - Shared
+      - Intents
     dependencies:
       - target: ShareExtension
+      - target: MemoryWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rashmitpankhania.personalmemory
@@ -30,6 +32,10 @@ targets:
         UILaunchScreen: {}
         NSLocalNetworkUsageDescription: Connects to your Personal Memory server on the local network.
         NSCameraUsageDescription: Take a photo and save it straight to your memory.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: snap
+            UIApplicationShortcutItemTitle: Snap to Memory
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeCapturePhoto
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     entitlements:
@@ -70,3 +76,22 @@ targets:
       properties:
         keychain-access-groups:
           - $(AppIdentifierPrefix)$(SHARED_KEYCHAIN_GROUP)
+
+  MemoryWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - MemoryWidgets
+      - Intents
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rashmitpankhania.personalmemory.widgets
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: MemoryWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Memory Controls
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

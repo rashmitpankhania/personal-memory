@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct PersonalMemoryApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -10,14 +12,19 @@ struct PersonalMemoryApp: App {
 }
 
 struct RootView: View {
+    @ObservedObject private var router = AppRouter.shared
+
     var body: some View {
-        TabView {
+        TabView(selection: $router.selectedTab) {
             MemoryView()
                 .tabItem { Label("Memory", systemImage: "magnifyingglass") }
+                .tag(AppTab.memory)
             QuickCaptureView()
                 .tabItem { Label("Add", systemImage: "square.and.pencil") }
+                .tag(AppTab.add)
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag(AppTab.settings)
         }
     }
 }

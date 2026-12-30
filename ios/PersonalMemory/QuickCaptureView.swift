@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct QuickCaptureView: View {
+    @ObservedObject private var router = AppRouter.shared
     @State private var text = ""
     @State private var link = ""
     @State private var pendingPhoto: Data?
@@ -62,6 +63,10 @@ struct QuickCaptureView: View {
                 }
             }
             .navigationTitle("Add")
+            .onAppear(perform: openCameraIfRequested)
+            .onChange(of: router.cameraRequested) { _, _ in
+                openCameraIfRequested()
+            }
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker(
                     onImage: { image in
@@ -74,6 +79,14 @@ struct QuickCaptureView: View {
                 .ignoresSafeArea()
             }
         }
+    }
+
+    private func openCameraIfRequested() {
+        guard router.cameraRequested else { return }
+        router.cameraRequested = false
+        guard CameraPicker.isAvailable, !saving else { return }
+        editorFocused = false
+        showCamera = true
     }
 
     private var saveTitle: String {
